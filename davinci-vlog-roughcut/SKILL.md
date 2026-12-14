@@ -11,9 +11,10 @@ description: Sony a6700 S-Log3 旅行 Vlog 無損粗剪與 FCPXML 時間軸藍�
 ## 一、核心原則與無損紅線
 
 1. **原片絕對無損**：嚴禁修改、移動、重新命名或轉檔任何原始 `.MP4` 素材，也不得輸出重編碼的成片 MP4。
-2. **暫存縮圖專用還原 LUT**：抽縮圖拼圖（Contact Sheet PNG）時，僅在暫存 PNG 濾鏡鏈掛載 Sony 官方還原 LUT：
-   - 預設路徑：`D:\temp\slog\SonyLookProfiles_SLog3_SGamut3Cine\1_SGamut3CineSLog3_To_LC-709.cube`（可用 `--lut` 參數覆蓋）。
-   - 此 LUT **絕不寫入 `.fcpxml` 或動到原片**，匯入 DaVinci 後仍由原生 `S-Log3` 進 `Color Management`。
+2. **暫存縮圖專用還原 LUT**：抽縮圖拼圖（Contact Sheet PNG）時，僅在暫存 PNG 濾鏡鏈依機型掛載對應官方還原 LUT：
+   - Sony `S-Log3` 預設路徑：`D:\temp\slog\SonyLookProfiles_SLog3_SGamut3Cine\1_SGamut3CineSLog3_To_LC-709.cube`（可用 `--lut` 參數覆蓋）。
+   - GoPro `GPLOG2`（`100GOPRO`／MISSION 1）預設路徑：`D:\temp\GPLOG2_to_Rec709_65_EV+1.8_Rolloff_v2.cube`（可用 `--gopro-lut` 參數覆蓋）。
+   - 此 LUT **絕不寫入 `.fcpxml` 或動到原片**，匯入 DaVinci 後仍由原生 Log 進 `Color Management`。
 3. **AI 寫 JSON、Python 組 XML**：AI 僅負責看縮圖決定分類與精華區間並輸出結構化 JSON；所有 `24 fps`（或 `23.976` `1001/24000s`）幀數計算、Timecode 對齊、J-Cut 音軌錯開與 XML 語法一律由 `scripts/build_fcpxml.py` 生成，杜絕 Media Offline。
 4. **分批看圖防爆 Token**：每次僅送入 **10 ~ 15 支**素材的縮圖拼圖進行判讀（大量素材分批或派 `flash` subagent 寫入 JSON），不一次灌爆主對話。
 

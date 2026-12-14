@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 DEFAULT_LUT = r"D:\temp\slog\SonyLookProfiles_SLog3_SGamut3Cine\1_SGamut3CineSLog3_To_LC-709.cube"
+DEFAULT_GOPRO_LUT = r"D:\temp\GPLOG2_to_Rec709_65_EV+1.8_Rolloff_v2.cube"
 
 
 def resolve_bin(name: str, override: str | None) -> str:
@@ -62,10 +63,13 @@ def probe_clip(path: Path, ffprobe_bin: str) -> dict:
             if tc:
                 break
     dt_utc = parse_creation_time(raw_ctime, path.stat().st_mtime)
+    handler = str(v_tags.get("handler_name") or fmt_tags.get("encoder") or "")
+    is_gopro = ("gopro" in handler.lower()) or ("100gopro" in str(path.parent).lower())
 
     return {
         "path": str(path.resolve()),
         "filename": path.name,
+        "camera": "gopro_log" if is_gopro else "sony_slog3",
         "duration_sec": round(float(fmt.get("duration") or v_stream.get("duration") or 0.0), 4),
         "width": int(v_stream.get("width") or 0),
         "height": int(v_stream.get("height") or 0),
@@ -77,14 +81,17 @@ def probe_clip(path: Path, ffprobe_bin: str) -> dict:
     }
 
 
-def build_contact_sheet(clip: dict, dest_png: Path, ffmpeg_bin: str, lut_path: Path | None) -> None:
+def build_contact_sheet(
+    clip: dict, dest_png: Path, ffmpeg_bin: str, lut_path: Path | None, gopro_lut_path: Path | None = None
+) -> None:
     """Render a 3x2 preview grid with optional Rec.709 preview LUT (never modifies source MP4)."""
     dur = max(clip["duration_sec"], 0.5)
     step = max(dur / 6.0, 0.1)
     vf_parts = [f"fps=1/{step:.4f}", "scale=640:-2"]
-    if lut_path and lut_path.exists():
+    active_lut = gopro_lut_path if clip.get("camera") == "gopro_log" else lut_path
+    if active_lut and active_lut.exists():
         # Escape backslashes and colons for ffmpeg filtergraph on Windows
-        lut_esc = str(lut_path).replace("\\", "/").replace(":", r"\:")
+        lut_esc = str(active_lut).replace("\\", "/").replace(":", r"\:")
         vf_parts.append(f"lut3d='{lut_esc}'")
     else:
         vf_parts.append("eq=contrast=1.25:saturation=1.35")
@@ -101,7 +108,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Scan MP4s and render LUT-graded 3x2 previews.")
     parser.add_argument("source_dir", help="Root folder containing .MP4 clips (recursive)")
     parser.add_argument("--out", default="./roughcut_work", help="Output working directory")
-    parser.add_argument("--lut", default=DEFAULT_LUT, help="Preview .cube LUT path")
+    parser.add_argument("--lut", default=DEFAULT_LUT, help="Preview .cube LUT path for Sony S-Log3")
+    parser.add_argument("--gopro-lut", default=DEFAULT_GOPRO_LUT, help="Preview .cube LUT path for GoPro GPLOG2")
     parser.add_argument("--jump-hours", type=float, default=2.0, help="Gap hours flagged as time_jump")
     parser.add_argument("--ffmpeg", help="Explicit path to ffmpeg executable")
     parser.add_argument("--ffprobe", help="Explicit path to ffprobe executable")
@@ -124,6 +132,7 @@ def main() -> None:
     preview_dir = out_dir / "previews"
     preview_dir.mkdir(parents=True, exist_ok=True)
     lut_path = Path(args.lut) if args.lut else None
+    gopro_lut_path = Path(args.gopro_lut) if args.gopro_lut else None
 
     clips = [probe_clip(p, ffprobe_bin) for p in mp4s]
     clips.sort(key=lambda c: (c["sort_ts"], c["filename"]))
@@ -140,7 +149,7 @@ def main() -> None:
         prev_dt = cur_dt
 
         preview_png = preview_dir / f"{idx:03d}_{Path(clip['filename']).stem}.png"
-        build_contact_sheet(clip, preview_png, ffmpeg_bin, lut_path)
+        build_contact_sheet(clip, preview_png, ffmpeg_bin, lut_path, gopro_lut_path)
 
         clip.update({
             "index": idx,
@@ -159,6 +168,7 @@ def main() -> None:
     manifest = {
         "source_dir": str(src_root.resolve()),
         "lut_used_for_preview": str(lut_path) if (lut_path and lut_path.exists()) else "fallback_eq",
+        "gopro_lut_used_for_preview": str(gopro_lut_path) if (gopro_lut_path and gopro_lut_path.exists()) else "fallback_eq",
         "clip_count": len(manifest_clips),
         "clips": manifest_clips,
     }
