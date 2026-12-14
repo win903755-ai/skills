@@ -1,63 +1,56 @@
 ---
 name: davinci-export-qc
-description: DaVinci Resolve 匯出成品最終總體檢（.mp4/.mkv 或 YouTube 連結）。當使用者提供已匯出的旅行 Vlog 成片或連結，要求檢查全片轉場（硬切 vs 溶解疊影）、片頭／片中異常黑洞與片尾黑幕秒數、HDR 封裝規格（10-bit / BT.2020 / ST 2084 PQ）、音訊響度（LUFS / dBTP）與前後鏡頭亮度連貫性時自動觸發。
+description: DaVinci Resolve 匯出成品最終總體檢（必須同時搭配 .mp4/.mkv 成片與 .drp 專案檔）。當使用者提供已匯出的旅行 Vlog 成片與對應 .drp，要求檢查各片段真實 ST 2084 PQ Nits、Node 04/06 調色參數建議、全片轉場（含粗剪 Marker 對帳與多格並排過渡）、黑幕秒數、HDR 封裝規格與音訊響度（LUFS / dBTP）時自動觸發。
 ---
 # DaVinci Export Final QC（匯出成品最終總體檢）
 
-本技能專責**成片匯出後、上傳 YouTube 前（或已上傳連結）**的最終總體檢，以 **確定性 `ffprobe`/`ffmpeg` 單次掃描腳本 ＋ AI 視覺判讀切點影格條** 協作，產出結構化轉場與成片檢核清單。（若需進入 DaVinci Color 頁面單顆調參，請交由 `davinci-hdr-film-qc`。）
+本技能專責**成片匯出後、上傳 YouTube 前**的物理級總體檢，以 **確定性 Python（`.drp` 節點與 Marker 解碼 ＋ ST 2084 PQ Nits 量測 ＋ `ffmpeg` 單次掃描）＋ AI 視覺判讀切點影格條** 協作，輸出精簡的「需調整片段目標數值表」與待修清單。
 
 ---
 
-## 一、核心原則
+## 一、強制輸入規範（`--drp` 必填）
 
-1. **原片唯讀不改**：僅對匯出檔執行 `ffprobe` / `ffmpeg` 讀取與抽圖至暫存工作夾，不修改或覆蓋原始成品。
-2. **單次解碼省時間**：使用 `scripts/inspect_export.py` 單次解碼同時完成 `blackdetect`、`ebur128` 響度與 `scene` 切點偵測，再針對切點前後 `±1.5s` 抽取 **8 格橫向 Strip PNG**。
-3. **分批看圖防爆 Token**：每次讀取 **10 ~ 15 張**切點 Strip PNG（大量切點派 `flash` subagent 分批處理），判定每個切點為「硬切（Cut）」或「溶解疊化（Cross Dissolve）」。
+1. **必須同時提供「匯出成片（`.mp4`／`.mkv`）」與「對應專案（`.drp`）」**：
+   - 未提供 `.drp` 時，**必須停下向使用者索取 `.drp`**，禁止只靠 `.mp4` 盲猜相對調參量。
+2. **原片與專案唯讀不改**：所有解壓與抽圖皆寫入暫存工作夾，不修改原始 `.mp4` 或 `.drp`。
 
 ---
 
 ## 二、執行流程
 
-### Step 1：執行封裝驗身與單次掃描
+### Step 1：執行成片與 `.drp` 雙重掃描
 ```bash
-python scripts/inspect_export.py "<成片.mp4或.mkv>" --out "<工作暫存夾>"
+python scripts/inspect_export.py "<成片.mp4或.mkv>" --drp "<專案.drp>" --out "<工作暫存夾>" --tonemap
 ```
-腳本會產出 `export_qc_report.json` 與 `strips/cut_*.png`，包含：
-- **封裝與 HDR 規格**：解析度、FPS、色深（`10-bit` vs `8-bit`）、`color_space`、`color_transfer`（`smpte2084` PQ vs `bt709`）、`color_primaries`、音訊取樣率。
-- **黑幕偵測（`blackdetect`）**：所有純黑片段的起訖時間與秒數。
-- **音訊響度（`ebur128`）**：全片 Integrated LUFS 與 True Peak（`dBTP`）。
-- **切點與影格條（`strips/`）**：每個切換點前後 `±1.5s` 的 8 格橫向 Strip PNG（另支援 `--timestamps 00:04,01:32,03:39` 指定抽檢特定時間碼，及 `--tonemap` 將 PQ 轉為 SDR 預覽）。
+腳本會自動完成：
+1. **`ffprobe` 封裝驗身**：解析度、FPS、色深（`10-bit` vs `8-bit`）、`bt2020nc` / `smpte2084`（PQ）/ `bt2020`、音訊取樣率。
+2. **`ffmpeg` 單次掃描**：同時擷取 `blackdetect`（黑幕起訖與秒數）、`ebur128`（Integrated LUFS 與 True Peak dBFS）與 `scene` 切點，並為每個切點前後 `±1.5s` 抽取 8 格橫向 Strip PNG。
+3. **`.drp` 深度解碼（透過本機 `libzstd.dll`）**：
+   - 依時間軸 Clip 邊界逐顆從 `.mp4` 計算真實 **ST 2084 PQ Nits**（`P01 / P05 / P50 / P95 / Max Nits` 及 `< 1.0 Nit %`、`> 203 Nits %`）。
+   - 解出每顆目前的 **`Node 04 (HDR)`**（`Global / Highlight / Light / Shadow / Dark / Black`）與 **`Node 06 (Dehancer)`** 參數（含 `Analogue Range Limiter` 與 `250D / 200T / 500T`），並讀取時間軸 **Markers** 與 **Clip Comments** 帶入粗剪意圖。
 
-### Step 2：分批視覺判讀切點與調色連貫性
-每次讀取 **10 ~ 15 張** Strip PNG（`strips/cut_*.png`），對照 `export_qc_report.json` 依五大標準判讀：
+### Step 2：依 `davinci-hdr-film-qc` 基準判定異常與目標數值
+每次讀取 **10 ~ 15 張** Strip PNG（大量切點派 `flash` subagent 分批處理），結合 `export_qc_report.json` 依以下基準檢核：
 
-1. **封裝規格**：
-   - HDR 成片須為 **`10-bit` + `bt2020nc` + `smpte2084 (PQ)` + `bt2020`**；若誤出為 8-bit 或 Rec.709 標籤標記 **`❌`**。
-2. **轉場類型與合理性**：
-   - **跨場景／大光影落差跳躍**出現溶解疊影（重影）→ 標 **`❌ 建議改硬切`**。
-   - **同場景、同光線微推進**出現溶解 → 視節奏標 **`✅`** 或 **`⚠️ 偏鬆散可改硬切`**。
-   - **乾淨硬切** → 標 **`✅ 合適`**。
-3. **黑幕與漏剪**：
-   - **片中**意外出現純黑幀（`>= 0.1s`）→ 標 **`❌ 疑似漏剪黑洞`**。
-   - **片尾黑幕**：建議控制在 **`1.5 ～ 2.5 秒`** 隨音樂尾韻收掉；超過 **`3.5 秒`** 標 **`⚠️ 建議裁短`**。
-4. **音訊響度（YouTube 基準）**：
-   - Integrated LUFS 目標 **`-14.0 ~ -16.0 LUFS`**、True Peak **`<= -1.0 dBTP`**。
-   - Peak `> -1.0 dBTP` 標 **`❌ 破音／削波風險`**；整體音量明顯過大或過小標 **`⚠️`**。
-5. **調色與前後 Cut 連貫性**：
-   - 檢視切點前後畫面是否出現明顯一明一暗閃跳、白平衡突變、大面積死黑或過曝炸白；若有異常標出時間碼，建議回 DaVinci 依 `davinci-hdr-film-qc` 對應節點（`Node 02 white` / `Node 04 HDR` / `Node 07 HDR2`）微調。
-
-### Step 3：（選用）`gemini-api` 視聽節奏複查
-- 僅當使用者要求進一步檢查「J-Cut 聲音先行自然度、配樂情緒對位」或提供 **YouTube 連結**（無本地檔）時，呼叫：
-  ```bash
-  gemini-api analyze -m gemini-3.6-flash -i "<YouTube網址或本地檔>" "<檢核提示詞>"
-  ```
+1. **封裝與音訊響度**：
+   - HDR 成片須為 **`10-bit` + `bt2020nc` + `smpte2084 (PQ)` + `bt2020`**。
+   - 音訊目標 **`-14.0 ~ -16.0 LUFS`**、True Peak **`<= -1.0 dBTP`**（Peak `> -1.0 dBTP` 標 **`❌`**）。
+2. **PQ Nits 與 `Dehancer` 防誤報規則（對齊 `davinci-hdr-film-qc` 亮環境／手機標準）**：
+   - **日景／明亮漫射白**：`~203 Nits`（微寬容 `210 ~ 220 Nits`），中間調 `60 ~ 140 Nits`。
+   - **改看 `P05`＋`< 1 Nit %`＋負 `Global`**：因 `Dehancer 2383` 原生 Toe 本就會把最暗 `1%`（`P01`）收在 `0.15~0.45 Nits`，**不死盯 `P01 >= 1.5`**；改以 `P05` 過低、`< 1.0 Nit 佔比 > 25%` 或室內誤掛負 `Global`（如 `-0.16`）作為主要過暗警報。
+   - **兩大物理例外不誤報**：極小面積點狀反光（`< 2%` 面積衝 `550~1,000 Nits`）只要 `P95` 在 `203~300 Nits` 內即 Pass；純淺色／展牆畫面 `P01 > 3 Nits` 不判泛灰。
+   - **`Global` 變動同步補償 `Highlight`**：計算 `Node 04` 目標數值時，只要同時動到 `Global`（如 `+0.16`），必須同步扣回等量 `Highlight`（`-0.16 ~ -0.20`），嚴格依 `Global > Highlight > Light > Shadow` 順序輸出。
+   - **`Node 06 (Dehancer)` 防呆**：確認 `Analogue Range Limiter = Off`、`Tonal Contrast = -8`，室內／夜景應使用 `200T`／`500T`。
+3. **轉場與黑幕檢核（含粗剪對帳）**：
+   - 跨場景／大光影落差出現溶解疊影 → 標 **`❌ 建議改硬切`**。
+   - **多格並排防誤報**：切點出現對稱 **3 格並排（`2–3s`）** 或 **2×2 四格拼貼（`1.5–2s`）** 且無閃爍特效時，判為 **`✅ 合適`**（對應粗剪 `Pink` Marker）。
+   - 片中意外黑洞（`>= 0.1s`）標 **`❌`**；片尾黑幕建議 **`1.5 ～ 2.5 秒`**，超過 `3.5 秒` 標 **`⚠️ 建議裁短`**。
 
 ---
 
-## 三、固定輸出報告格式
+## 三、固定精簡輸出格式
 
-每次檢核完成後，輸出以下三段式 Markdown 報告：
-
-1. **總體體檢表**：封裝規格（解析度 / FPS / 色深 / 色彩空間）、總片長、Integrated LUFS 與 True Peak、片尾黑幕秒數、異常總數（`❌` / `⚠️`）。
-2. **必須修正清單（僅列 `❌` 與 `⚠️`）**：依時間碼列出問題與建議改法，方便直接回 DaVinci 修正。
-3. **各轉場逐一檢核清單**：依時間順序逐條列出 `時間碼｜前鏡 → 後鏡`、`轉場類型` 與 `評價（✅ / ⚠️ / ❌）`。
+1. **總體體檢表**：封裝規格、片長、LUFS／True Peak、片尾黑幕秒數、異常總數。
+2. **「僅列需調整片段」的調色參數表**（已 Pass 片段直接略過，按場景分組）：
+   - 欄位：`# | 素材 | 時間碼 | 實測 P05 / P50 / P95 (Nits) | 目前 Node 04 (G/H/L/S) | 建議調到目標數值`
+3. **轉場／黑幕／音量待修清單**（僅列 `❌` 與 `⚠️`）。
