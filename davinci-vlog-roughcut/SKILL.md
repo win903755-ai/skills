@@ -89,4 +89,11 @@ description: Sony a6700 S-Log3 旅行 Vlog 無損粗剪與 FCPXML 時間軸藍�
 2. **備案（手動匯入 XML）**：若未開啟 DaVinci 或未連接 MCP，於 DaVinci `Edit` 頁面 `File → Import → Timeline...` 匯入產出的 `.fcpxml`，勾選 **`Automatically import source clips into media pool`**（確認時間軸設定為 `24 fps`）。
 3. **人工微調與配樂**：檢查 30 秒空白前的 24fps 主線與空白後的 🟡 備選區；確定片長後放入原版 BGM（開頭對齊第一拍），用 DaVinci 聲音 AI 延展／收尾。若最後一顆為車流等高噪音鏡頭，環境音應提早淡出或再降 `-6 dB`，避免與柔和的 BGM 尾奏衝突。
 4. **局部重剪工作流（不破壞既有轉場與配樂）**：若已手動加入 Cross Dissolve、Audio Crossfade 或 BGM 后需微調單段長度／替換鏡頭，**切勿重建整條時間軸**；改由 API 讀取目標片段的 `GetStart()`／`GetEnd()` 座標，將重剪版本精準貼上 **`V2` 軌道**供即時對照替換。
+   - **單素材分割轉場（直三／橫三／`2×2`）與 Marker 防疊規則**：
+     - **Marker 防疊**：`Purple`（`[建議 Cross Dissolve]`）與 `Pink`（分割轉場建議）Marker 不可放在 `rel_fr - 1`（縮放檢視會與 `rel_fr` 鏡頭 Marker 疊成一點），一律放在換鏡點**前 `12 格`（`0.5 秒`，`max(0, rel_fr - 12)`）**並避開既有 `used_frames`；`Blue`（`[建議 Audio Crossfade]`）僅標記真正提前進音的 J-Cut（`a_start < v_start - 2`），齊切音軌不標記。
+     - **選點與疊軌（不改 `V1` 原長與 BGM 拍點）**：挑選構圖對稱／線條明確且進入新章節或地標的片段，全片點綴 `1～2 處`（需有至少 `30～36 格` 片頭 Handle）；從片頭 Handle 往前拉出引子疊在上一顆尾端的 `V2`～`V4`（三格）或 `V2`～`V5`（`2×2`），結尾對齊 `V1` 原起點。
+     - **新增軌道必開**：透過 `Timeline.AddTrack("video")` 新增的 `V3+` 軌道預設停用，建置後必須呼叫 `Timeline.SetTrackEnable("video", track_idx, True)`。
+     - **錯開進場節奏（24fps）**：`直三`／`橫三` 依 `-30f` → `-22f` → `-14f`；`2×2`（順時針）依 `-32f` → `-24f` → `-16f` → `-8f`（每格間隔 `8 格`）。
+     - **Cropping 與 `Fill` 換算防呆**：`CropTop`/`CropBottom` 嚴禁設成等於時間軸高度（設到時間軸高度上限如 `1646` 會裁成全透明消失）。在 `Fill` 模式下，水平滿版寬以時間軸寬度為準（`2×2` 半切 `CL/CR = 1920`），垂直裁切受原片高度比例影響（如 `4000×3000` 垂直 `1/3 ≈ 1000`、`1/2 = 1500`）；做「橫三」時將**中條放在最上層（`V4`）**（`V2` 上條 `CB=1000` → `V4` 中條 `CT=1000, CB=1000` → `V3` 下條 `CT=1000`），可自動蓋齊三等分邊界。
+     - **滑入動態**：DaVinci Python API 無法建立 Edit 頁面 Keyframe，若需滑入動態可於 UI 幫各疊軌開頭加 `Push` 轉場（`10 格`），或手動打 2 顆 `Position X/Y` Keyframe（起點移出畫面、10 格後歸 `0` ＋ `Ease Out`）。
 5. **調色與最終 QC**：進 `Color` 頁面套用 7 節點／6 節點 PowerGrade，並觸發 **`davinci-hdr-film-qc`** 進行波形與成片檢核。
