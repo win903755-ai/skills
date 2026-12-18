@@ -260,3 +260,42 @@ description: DaVinci Resolve HDR 色彩科學、底片調光與剪輯轉場節�
 4. **音樂樂句留白填補（Music Pacing Gap，限含音軌／成片檢視）**
    - **問題**：當前段落畫面已敘事完畢，但 Lo-fi 配樂尚餘 `2 ~ 3 秒` 才進入下一個段落或變奏切點。
    - **修正建議**：補入一顆 **`2 ~ 3 秒` 慢動作自然細節**（水波、風吹芒草、光影流動）填補留白，精準對齊音樂切點進入下一景。
+
+-----
+
+## 六、DaVinci 半自動批次調色執行規範（PowerGrade 1 ＋ UI 自動填值）
+
+本節規範「**API 建節點與設色彩空間 ＋ `ffmpeg` 波形算初值 ＋ UI 自動填寫 `Node 01/02/04` ＋ 人工只收 `Node 07 (HDR2)`**」之批次執行標準。
+
+### 1. 全域模板來源與 GoPro 色彩空間自動設定
+- **PowerGrade 全域相簿（免手動帶入 `.drx`）**：固定讀取 DaVinci `PowerGrade 1` 相簿內之四組模板（執行時以 `Album.ExportStills(..., "drx")` 匯出至暫存夾再呼叫 `ApplyGradeFromDRX`）：
+  - **`Gopro 250d`**：GoPro 素材（檔名含 `GX`/`GL`/`GH`/`GP`），並同時透過 API 執行 `SetClipProperty("Input Color Space", "GoPro GP-Log2")`。
+  - **`Sony 250d`**：Sony 日景／陰天戶外素材。
+  - **`Sony 200t`**：Sony 室內／一般人工光源素材。
+  - **`Sony 500t`**：Sony 夜景／低光素材。
+
+### 2. 7 節點自動化分工（除 `HDR2` 外全自動依 Skill 設定）
+- **固定預設（由 `PowerGrade 1` 帶入）**：`Node 03 (Boost = 5)`、`Node 05 (HSV Ch2 Curve)`、`Node 06 (Dehancer 250D/200T/500T 鎖定參數)`。
+- **空白／動態填入（UI 自動化逐顆填入）**：
+  - **`Node 01 (709)`**：若模板內為空白，填入基準 `Offset 20`。
+  - **`Node 02 (White)`**：依拍攝時段與光線填入 `Temp / Tint`（早 `+60 / +15`、晚 `-60 / -15`、室內 `+30 / +10`）。
+  - **`Node 04 (HDR)`**：先以 `ffmpeg` 抽樣量測各片段實際亮度分布，依 **§四.6 純波形三分流（狀態 A／B／C）** 與 **§四.2.5** 填入 `Shadow / Light / Highlight / Global`。
+- **人工接手收尾**：`Node 07 (HDR2)` 保留模板預設 5 點，僅由使用者針對高光特例做最後肩部滾降微調。
+
+### 3. 多軌不漏顆與 UI 自動化防呆（Windows `3840×2160`）
+1. **暫關上層軌 ＋ 時間碼精準對位（禁用 `{DOWN}` 盲按）**：
+   - 執行 `V1` 批次調色前先記錄原前景視窗 Handle（`orig_hwnd`），並暫時關閉 `V2`～`V5`（`SetTrackEnable(..., False)`）。
+   - 逐顆使用 `tl.SetCurrentTimecode(...)` 精準跳至 `V1` 各片段位置（避開多軌疊加與 `Cross Dissolve` 造成 `{DOWN}` 錯位漏顆）。
+   - 跑完 `V1` 後重新啟用 `V2`～`V5`，並將 `V1` 同名素材的最終調色複製套用至 `V2`～`V5`。
+2. **視窗對齊與輸入防呆**：
+   - 截圖與定位前須呼叫 `SetProcessDPIAware()` ＋ `SW_MAXIMIZE` 確保完整 `3840×2160` 版面；使用 `AttachThreadInput` 切換前景並持續檢查目標程序 PID（焦點離開 DaVinci 立即中止）。
+   - HDR 色輪每次開跑前先點擊 `<` 5 次歸位至最左頁，確保翻頁位置一致。
+   - **單擊＋剪貼簿貼上**：以**單擊**進入數值框（禁用雙擊，雙擊會重設參數為 `0`），透過剪貼簿 `Ctrl+A` → `Ctrl+V` → `Enter` 寫入數值，繞過中文輸入法（注音）干擾。
+   - 全部完成或中止後，自動 `SetForegroundWindow(orig_hwnd)` 切回原對話視窗並發出提示音。
+
+### 4. 成片 QC 異常清單局部回填閉環（對接 `davinci-export-qc`）
+- **適用時機**：跑完 `davinci-export-qc` 後，針對輸出表格中標記需微調的少數片段（如 5～15 顆），不須手動逐顆找時間碼輸入。
+- **執行方式（不重套模板、不破壞 `HDR2`）**：
+  1. 依 `davinci-export-qc` 輸出之「需調整片段目標數值表」，產出僅含異常片段的修正 JSON（每筆含 `timecode` 與目標 `Node 04` `Shadow / Light / Highlight / Global`，已 Pass 片段直接略過）。
+  2. 沿用本節 §六.3 流程（暫關 `V2`～`V5` ＋ `tl.SetCurrentTimecode` 跳至目標片段），**只更新這些異常片段的 `Node 04` 數值**，嚴禁重套 `PowerGrade 1` 覆蓋已手動調整的 `Node 07 (HDR2)`。
+  3. 回填完成後重開 `V2`～`V5` 並同步複製已更新的 `V1` 同名片段調色至上層軌，最後切回原對話視窗提示重新匯出。
