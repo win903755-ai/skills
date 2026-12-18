@@ -8,6 +8,7 @@ clips into lossless 24fps video (-itsscale 2.5 -c:v copy) + 48kHz original-speed
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -163,6 +164,23 @@ def apply_clip_volume(res_a, mean_db: float, target_db: float = -29.0) -> None:
         res_a[0].SetProperty("AudioVolume", round(min(12.0, target_db - mean_db), 1))
 
 
+def resolve_slowmo_dir(args_slowmo_dir: str | None, manifest: dict) -> Path:
+    """Resolve _slowmo_24fps output folder inside the source media root (never conversation scratch)."""
+    if args_slowmo_dir:
+        return Path(args_slowmo_dir)
+    source_dir = manifest.get("source_dir")
+    if source_dir:
+        return Path(source_dir) / "_slowmo_24fps"
+    parent_dirs = [str(Path(c["path"]).parent) for c in manifest.get("clips", []) if c.get("path")]
+    if parent_dirs:
+        try:
+            common_root = Path(os.path.commonpath(parent_dirs))
+            return common_root / "_slowmo_24fps"
+        except ValueError:
+            pass
+    raise RuntimeError("Cannot determine source media root for _slowmo_24fps; pass --slowmo-dir explicitly.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build 24fps DaVinci Resolve timeline directly from manifest.")
     parser.add_argument("manifest", help="Path to annotated roughcut_manifest.json")
@@ -186,7 +204,7 @@ def main() -> None:
     manifest_path = Path(args.manifest).resolve()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     clips = manifest.get("clips", [])
-    slowmo_dir = Path(args.slowmo_dir) if args.slowmo_dir else (manifest_path.parent / "_slowmo_24fps")
+    slowmo_dir = resolve_slowmo_dir(args.slowmo_dir, manifest)
 
     greens = [c for c in clips if c.get("tier") == "green"]
     yellows = [c for c in clips if c.get("tier") == "yellow"]

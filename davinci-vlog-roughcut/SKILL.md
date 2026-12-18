@@ -17,6 +17,7 @@ description: Sony a6700 S-Log3 旅行 Vlog 無損粗剪與 FCPXML 時間軸藍�
    - 此 LUT **絕不寫入 `.fcpxml` 或動到原片**，匯入 DaVinci 後仍由原生 Log 進 `Color Management`。
 3. **AI 寫 JSON、Python 組 XML**：AI 僅負責看縮圖決定分類與精華區間並輸出結構化 JSON；所有 `24 fps`（或 `23.976` `1001/24000s`）幀數計算、Timecode 對齊、J-Cut 音軌錯開與 XML 語法一律由 `scripts/build_fcpxml.py` 生成，杜絕 Media Offline。
 4. **分批看圖防爆 Token**：每次僅送入 **10 ~ 15 支**素材的縮圖拼圖進行判讀（大量素材分批或派 `flash` subagent 寫入 JSON），不一次灌爆主對話。
+5. **Media Pool 衍生素材禁入 `scratch`（防 `Media Offline`）**：3×2 縮圖拼圖 PNG、`roughcut_manifest.json` 等純過程暫存放在工作暫存區（`scratch`）；但凡會匯入 DaVinci Media Pool 並參與成片輸出的衍生媒體（如 `_slowmo_24fps` 慢動作 MP4 與原速 WAV），**一律存於素材根目錄下的 `_slowmo_24fps\`**，嚴禁寫入對話 `scratch`，避免日後刪除對話導致 DaVinci 專案出現 `Media Offline`。同時僅允許於素材根目錄新建 `_slowmo_24fps\`，不改動原始記憶卡子資料夾內的任何原片。
 
 ---
 
@@ -85,7 +86,7 @@ description: Sony a6700 S-Log3 旅行 Vlog 無損粗剪與 FCPXML 時間軸藍�
    - 產出 `roughcut_manifest.json` 後，先徵詢使用者確認，再依序執行：
      1. `resolve_status`：確認目前開啟的專案與連線狀態。
      2. `organize_media_pool_from_manifest`：自動於 Media Pool 建立分類子資料夾（`01_Wide_大景`、`02_Cutaway_空鏡特寫`、`03_Subject_人物美食`、`04_備選區_Yellow`、`05_廢片_Red`）、匯入／歸位原片，並寫入 **Clip Color** 與畫面備註。
-     3. 執行 `python scripts/build_resolve_timeline.py "<roughcut_manifest.json>" --timeline "<時間軸名稱>"`：自動為 `slow_mo: true`（`fps >= 50`）無損分軌 `24fps` 慢動作視訊 ＋ `48kHz` 原速 WAV 並匯入 `06_SlowMo_分軌` Bin，同時直接綁定 `MediaPoolItem` 建置 24fps 時間軸、J-Cut 音軌（原速聲音對齊起點）與彩色 **Timeline Markers**（`Green`/`Cyan` 鏡頭、`Yellow` 備選、`Red` 缺口、`Purple` 建議 `Ctrl+T` 視訊 Cross Dissolve、`Blue` 建議 `Ctrl+Shift+T` 音訊 Crossfade；可用 `--no-transition-markers` 關閉；`import_fcpxml_timeline` 僅作 XML 匯入備用）。
+     3. 執行 `python scripts/build_resolve_timeline.py "<roughcut_manifest.json>" --timeline "<時間軸名稱>"`：自動為 `slow_mo: true`（`fps >= 50`）無損分軌 `24fps` 慢動作視訊 ＋ `48kHz` 原速 WAV（預設存於素材根目錄 `<source_dir>\_slowmo_24fps\`，不存於對話 `scratch`）並匯入 `06_SlowMo_分軌` Bin，同時直接綁定 `MediaPoolItem` 建置 24fps 時間軸、J-Cut 音軌（原速聲音對齊起點）與彩色 **Timeline Markers**（`Green`/`Cyan` 鏡頭、`Yellow` 備選、`Red` 缺口、`Purple` 建議 `Ctrl+T` 視訊 Cross Dissolve、`Blue` 建議 `Ctrl+Shift+T` 音訊 Crossfade；可用 `--no-transition-markers` 關閉；`import_fcpxml_timeline` 僅作 XML 匯入備用）。
 2. **備案（手動匯入 XML）**：若未開啟 DaVinci 或未連接 MCP，於 DaVinci `Edit` 頁面 `File → Import → Timeline...` 匯入產出的 `.fcpxml`，勾選 **`Automatically import source clips into media pool`**（確認時間軸設定為 `24 fps`）。
 3. **人工微調與配樂**：檢查 30 秒空白前的 24fps 主線與空白後的 🟡 備選區；確定片長後放入原版 BGM（開頭對齊第一拍），用 DaVinci 聲音 AI 延展／收尾。若最後一顆為車流等高噪音鏡頭，環境音應提早淡出或再降 `-6 dB`，避免與柔和的 BGM 尾奏衝突。
 4. **局部重剪工作流（不破壞既有轉場與配樂）**：若已手動加入 Cross Dissolve、Audio Crossfade 或 BGM 后需微調單段長度／替換鏡頭，**切勿重建整條時間軸**；改由 API 讀取目標片段的 `GetStart()`／`GetEnd()` 座標，將重剪版本精準貼上 **`V2` 軌道**供即時對照替換。

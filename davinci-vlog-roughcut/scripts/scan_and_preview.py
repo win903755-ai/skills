@@ -123,7 +123,11 @@ def main() -> None:
         print(f"Error: source_dir not found: {src_root}", file=sys.stderr)
         sys.exit(1)
 
-    mp4s = sorted({p.resolve() for p in src_root.rglob("*") if p.is_file() and p.suffix.lower() == ".mp4"})
+    mp4s = sorted({
+        p.resolve()
+        for p in src_root.rglob("*")
+        if p.is_file() and p.suffix.lower() == ".mp4" and "_slowmo_24fps" not in p.parts
+    })
     if not mp4s:
         print("No .MP4 files found.", file=sys.stderr)
         sys.exit(1)
