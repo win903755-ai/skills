@@ -49,6 +49,7 @@ description: Sony a6700 S-Log3 旅行 Vlog 無損粗剪與 FCPXML 時間軸藍�
 ### Step 2：素材掃描與時間排序
 - 執行 `python scripts/scan_and_preview.py "<素材資料夾>" --out "<工作暫存夾>"`。
 - 腳本遞迴掃描所有 `.MP4`，依 `creation_time` 由早到晚排序，標記 `time_jump`（跨日或間隔超過 2 小時）交界點，並產出 `roughcut_manifest.json` 骨架與每支影片的 3×2 還原 LUT 縮圖拼圖（PNG）。
+- **macOS 隱藏檔防呆**：若記憶卡或外接硬碟含 macOS 產生的 AppleDouble 中繼檔（`._*.MP4`），`ffprobe` 會直接報錯中斷；掃描前或自訂腳本過濾時須排除 `p.name.startswith("._")`。
 
 ### Step 3：抽圖分類、呼吸感節奏與安全分流（分批處理）
 - 每次讀取 **10 ~ 15 張**拼圖 PNG（大量素材派 `flash` subagent 分批處理），於 `roughcut_manifest.json` 填入每支素材的判讀結果：
@@ -96,5 +97,10 @@ description: Sony a6700 S-Log3 旅行 Vlog 無損粗剪與 FCPXML 時間軸藍�
      - **新增軌道必開**：透過 `Timeline.AddTrack("video")` 新增的 `V3+` 軌道預設停用，建置後必須呼叫 `Timeline.SetTrackEnable("video", track_idx, True)`。
      - **錯開進場節奏（24fps）**：`直三`／`橫三` 依 `-30f` → `-22f` → `-14f`；`2×2`（順時針）依 `-32f` → `-24f` → `-16f` → `-8f`（每格間隔 `8 格`）。
      - **Cropping 與 `Fill` 換算防呆**：`CropTop`/`CropBottom` 嚴禁設成等於時間軸高度（設到時間軸高度上限如 `1646` 會裁成全透明消失）。在 `Fill` 模式下，水平滿版寬以時間軸寬度為準（`2×2` 半切 `CL/CR = 1920`），垂直裁切受原片高度比例影響（如 `4000×3000` 垂直 `1/3 ≈ 1000`、`1/2 = 1500`）；做「橫三」時將**中條放在最上層（`V4`）**（`V2` 上條 `CB=1000` → `V4` 中條 `CT=1000, CB=1000` → `V3` 下條 `CT=1000`），可自動蓋齊三等分邊界。
+     - **`3840×1646`（2.33:1）專案下透過 API 設定 `Crop` 的實測基準**：
+       - 務必確認**專案與時間軸解析度**皆設為 `3840×1646` 且各疊軌片段統一為 `Scaling = 3 (Fill)`（避免僅部分軌道套用 `Fill` 造成座標不一致）。
+       - 在此條件下，DaVinci Python API 對 `4000×3000` 素材的 `Crop` 滿幅上限實測為 **水平 `1097.3` × 垂直 `823.0`**（而非 UI 的 `3840×1646`），且單邊設到貼近上限（如 `820`～`823`）會整顆裁成透明消失：
+         - **`2×2` 四格對半**：`CropLeft/Right = 549.0`、`CropTop/Bottom = 412.0`。
+         - **`橫三`（`V4` 中條置頂）**：`V2` 上條 `CB = 549.0`、`V4` 中條 `CT = 549.0, CB = 549.0`、`V3` 下條 `CT = 549.0`。
      - **滑入動態**：DaVinci Python API 無法建立 Edit 頁面 Keyframe，若需滑入動態可於 UI 幫各疊軌開頭加 `Push` 轉場（`10 格`），或手動打 2 顆 `Position X/Y` Keyframe（起點移出畫面、10 格後歸 `0` ＋ `Ease Out`）。
 5. **調色與最終 QC**：進 `Color` 頁面套用 7 節點／6 節點 PowerGrade，並觸發 **`davinci-hdr-film-qc`** 進行波形與成片檢核。
