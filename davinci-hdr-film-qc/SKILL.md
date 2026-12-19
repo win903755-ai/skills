@@ -269,7 +269,8 @@ description: DaVinci Resolve HDR 色彩科學、底片調光與剪輯轉場節�
 
 ### 1. 全域模板來源與 GoPro 色彩空間自動設定
 - **PowerGrade 全域相簿（免手動帶入 `.drx`）**：固定讀取 DaVinci `PowerGrade 1` 相簿內之四組模板（執行時以 `Album.ExportStills(..., "drx")` 匯出至暫存夾再呼叫 `ApplyGradeFromDRX`）：
-  - **`Gopro 250d`**：GoPro 素材（檔名含 `GX`/`GL`/`GH`/`GP`），並同時透過 API 執行 `SetClipProperty("Input Color Space", "GoPro GP-Log2")`。
+  - **`Gopro 250d`**：GoPro 日景／陰天素材（並同時透過 API 執行 `SetClipProperty("Input Color Space", "GoPro GP-Log2")`）。
+  - **`Gopro 500t`**：GoPro 室內／夜景低光素材（同樣設定 `GoPro GP-Log2`）。
   - **`Sony 250d`**：Sony 日景／陰天戶外素材。
   - **`Sony 200t`**：Sony 室內／一般人工光源素材。
   - **`Sony 500t`**：Sony 夜景／低光素材。
@@ -287,11 +288,12 @@ description: DaVinci Resolve HDR 色彩科學、底片調光與剪輯轉場節�
    - 執行 `V1` 批次調色前先記錄原前景視窗 Handle（`orig_hwnd`），並暫時關閉 `V2`～`V5`（`SetTrackEnable(..., False)`）。
    - 逐顆使用 `tl.SetCurrentTimecode(...)` 精準跳至 `V1` 各片段位置（避開多軌疊加與 `Cross Dissolve` 造成 `{DOWN}` 錯位漏顆）。
    - 跑完 `V1` 後重新啟用 `V2`～`V5`，並將 `V1` 同名素材的最終調色複製套用至 `V2`～`V5`。
-2. **視窗對齊與輸入防呆**：
-   - 截圖與定位前須呼叫 `SetProcessDPIAware()` ＋ `SW_MAXIMIZE` 確保完整 `3840×2160` 版面；使用 `AttachThreadInput` 切換前景並持續檢查目標程序 PID（焦點離開 DaVinci 立即中止）。
-   - HDR 色輪每次開跑前先點擊 `<` 5 次歸位至最左頁，確保翻頁位置一致。
-   - **單擊＋剪貼簿貼上**：以**單擊**進入數值框（禁用雙擊，雙擊會重設參數為 `0`），透過剪貼簿 `Ctrl+A` → `Ctrl+V` → `Enter` 寫入數值，繞過中文輸入法（注音）干擾。
-   - 全部完成或中止後，自動 `SetForegroundWindow(orig_hwnd)` 切回原對話視窗並發出提示音。
+2. **視窗對齊、動態定位與安全輸入防呆**：
+   - **開跑前動態定位（禁用死座標）**：切進 `Color` 頁面並呼叫 `SetProcessDPIAware()` ＋ `SW_MAXIMIZE` 後，先擷取當下 `3840×2160` 畫面，確認下方面板（`Primaries`／`HDR Wheels`）與 7 節點位於可視區，並由畫面像素特徵動態算出 `Node 01～07` 的實際座標（避免開關 `Gallery`／`Effects` 或捲動節點區造成座標左移或上下偏移）。
+   - **切鏡等待 ＋ 節點紅框選中驗證**：`tl.SetCurrentTimecode(...)` 切換 4K 素材後須等待 `0.5～0.6s`；點擊目標節點（`Node 02` / `Node 04`）後，須檢查該節點邊框像素是否真的亮起**紅色選中框**，未亮紅框即重等或中止，嚴禁盲填。
+   - **禁用 `Ctrl+V` 貼數字（防覆蓋節點管線）**：實戰中若點擊數值框漏失、焦點仍停在 Node Graph，`Ctrl+V` 會觸發 DaVinci「貼上節點」直接把剪貼簿內的節點（如 `HDR2`）蓋掉原節點。改為**單擊**數值框（禁用雙擊）→ **`End` ＋ 多次 `Backspace` 清空 → 純鍵盤鍵入字元（`0–9`、`.`、`-`）→ `Enter`** 寫入。
+   - **首顆截圖驗收閘門**：整批開跑前先只執行第 1 顆並截圖確認 `Node 02`／`Node 04` 數值正確寫入且節點標籤未變動，再放行剩餘批次（執行全程持續檢查前景是否仍為 DaVinci，離開立即中止）。
+   - HDR 色輪每次開跑前先點擊 `<` 5 次歸位至最左頁（再視需要翻至 `Shadow | Light | Highlight | Global`），確保翻頁位置一致；全部完成或中止後自動 `SetForegroundWindow(orig_hwnd)` 切回原視窗。
 
 ### 4. 成片 QC 異常清單局部回填閉環（對接 `davinci-export-qc`）
 - **適用時機**：跑完 `davinci-export-qc` 後，針對輸出表格中標記需微調的少數片段（如 5～15 顆），不須手動逐顆找時間碼輸入。
